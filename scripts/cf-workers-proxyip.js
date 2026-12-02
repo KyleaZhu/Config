@@ -76,5 +76,10 @@ async function sendTelegramNotification(results, env) {
 }
 
 function parseIPs(text) {
-  return text.split("\n").map((line) => line.split("#")[0].split(":")[0].trim()).filter(Boolean).map((ip) => ({ type: "A", content: ip }));
+  const ips = text
+    .split("\n")
+    .map((line) => line.split("#")[0].split(":")[0].trim())
+    .filter(Boolean);
+
+  return ips.slice(0, 5).map((ip) => ({ type: "A", content: ip }));
 }
