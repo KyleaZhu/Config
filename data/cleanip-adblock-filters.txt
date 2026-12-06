@@ -1,8 +1,0 @@
-! ===== CleanIP.io 广告：零闪烁 + 抗改版 =====
-
-! ① 让站点在 head 阶段自己开启免广告（首次访问后常驻，之后每次都是解析期生效）
-cleanip.io##+js(trusted-set-local-storage-item, cleanip:noads, 1)
-cleanip.io##+js(trusted-set-cookie, cleanip_li, 1, /)
-
-! ② 纯 CSS 兜底：uBO 在 document_start 注入，命中即隐藏
-cleanip.io##:has(> span > button):has(> [tabindex="0"])
