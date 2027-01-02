@@ -1,12 +1,9 @@
 // =============================================================================
-// MiMo TTS (小米 API)
+// 小米代码 (MiMo TTS)
 // =============================================================================
 const MIMO_API_URL = 'https://api.xiaomimimo.com/v1/chat/completions';
 const MIMO_TTS_MODEL = 'mimo-v2.5-tts';
-const AUTH_COOKIE_NAME = 'mimo_auth';
-const AUTH_SALT = 'MIMO_SALT_2026';
-const TTS_TOKEN_SALT = 'MIMO_TTS_TOKEN_2026';
-const MAX_TTS_TEXT_LENGTH = 2000;
+const DEFAULT_STYLE_PROMPT = '';
 
 const MIMO_VOICES = [
   { id: '冰糖', name: '冰糖 (中文/甜美)' },
@@ -15,28 +12,80 @@ const MIMO_VOICES = [
   { id: '白桦', name: '白桦 (中文/醇厚)' }
 ];
 
-const DEFAULT_STYLE_PROMPT = '';
-
-const HTML_HEADERS = { 'Content-Type': 'text/html; charset=utf-8' };
-const JSON_HEADERS = {
-  'Content-Type': 'application/json; charset=utf-8',
-  'Access-Control-Allow-Origin': '*',
-  'Cache-Control': 'no-store'
-};
 const AUDIO_HEADERS = {
   'Content-Type': 'audio/wav',
   'Access-Control-Allow-Origin': '*',
   'Cache-Control': 'no-store'
 };
 
+function getDefaultVoice(context) {
+  return context.requestUrl.searchParams.get('v') || MIMO_VOICES[0].id;
+}
+
+async function callMiMoAPI(text, apiKey, voice) {
+  const body = {
+    model: MIMO_TTS_MODEL,
+    audio: { format: 'wav', voice },
+    messages: [
+      { role: 'user', content: DEFAULT_STYLE_PROMPT },
+      { role: 'assistant', content: text }
+    ]
+  };
+
+  try {
+    const response = await fetch(MIMO_API_URL, {
+      method: 'POST',
+      headers: { 'api-key': apiKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+
+    if (!response.ok) {
+      const errText = await response.text();
+      console.error(`MiMo API Error: ${response.status} - ${errText}`);
+      return jsonError(response.status, 'MiMo API Error', 'MiMo API request failed');
+    }
+
+    const data = await response.json();
+    const base64Audio = data.choices?.[0]?.message?.audio?.data;
+    if (!base64Audio) return jsonError(500, 'Internal Server Error', 'No audio data returned');
+
+    return new Response(base64ToBytes(base64Audio), { headers: AUDIO_HEADERS });
+  } catch (error) {
+    console.error('MiMo TTS error:', error);
+    return jsonError(500, 'Internal Server Error', 'MiMo TTS request failed');
+  }
+}
+
+async function handleTts(context, auth) {
+  if (!auth.hasTtsAccess) return jsonError(401, 'Unauthorized', '无效的 API 令牌。');
+
+  const text = (context.requestUrl.searchParams.get('t') || '').trim();
+  if (!text) return jsonError(400, 'Bad Request', 'Text is empty');
+  if (!context.serverApiKey) return jsonError(500, 'Server Error', 'Server MIMO_API_KEY not set');
+
+  return callMiMoAPI(
+    '[停顿0.5秒]' + text + '[停顿0.5秒]',
+    context.serverApiKey,
+    getDefaultVoice(context)
+  );
+}
+
+function handleReaderConfig(context, auth) {
+  if (!auth.hasTtsAccess) return jsonError(401, 'Unauthorized', '无效的 API 令牌。');
+
+  const config = {
+    id: Date.now(),
+    name: context.requestUrl.searchParams.get('n') || 'MiMo TTS',
+    url: `${context.baseUrl}/tts?t={{java.encodeURI(speakText)}}&auth=${encodeURIComponent(auth.ttsAuthToken)}&v=${encodeURIComponent(getDefaultVoice(context))}`,
+    contentType: 'audio/wav'
+  };
+
+  return new Response(JSON.stringify(config), { headers: JSON_HEADERS });
+}
+
 // =============================================================================
-// Microsoft TTS (Azure) - Constants & State
+// 微软代码 (Microsoft TTS / Azure)
 // =============================================================================
-const MS_JSON_HEADERS = {
-  'Content-Type': 'application/json; charset=utf-8',
-  'Access-Control-Allow-Origin': '*',
-  'Cache-Control': 'no-store'
-};
 let msExpiredAt = null;
 let msEndpoint = null;
 
@@ -55,9 +104,6 @@ const msPreserveTags = [
   { name: 'mstts', pattern: /<mstts:[^>]*>|<\/mstts:[^>]*>/g }
 ];
 
-// =============================================================================
-// Microsoft TTS - Helper Functions
-// =============================================================================
 function msUuid() {
   return crypto.randomUUID().replace(/-/g, '');
 }
@@ -110,15 +156,6 @@ function msDateFormat() {
   return formattedDate.toLowerCase();
 }
 
-async function msBase64ToBytes(base64) {
-  const binaryString = atob(base64);
-  const bytes = new Uint8Array(binaryString.length);
-  for (let i = 0; i < binaryString.length; i++) {
-    bytes[i] = binaryString.charCodeAt(i);
-  }
-  return bytes;
-}
-
 async function msBytesToBase64(bytes) {
   return btoa(String.fromCharCode.apply(null, bytes));
 }
@@ -139,7 +176,7 @@ async function msSign(urlStr) {
   const uuidStr = msUuid();
   const formattedDate = msDateFormat();
   const bytesToSign = `MSTranslatorAndroidApp${encodedUrl}${formattedDate}${uuidStr}`.toLowerCase();
-  const decode = await msBase64ToBytes('oik6PdDdMnOXemTbwvMn9de/h9lFnfBaCWbGMMZqqoSaQaqUOqjVGm5NqsmjcBI1x+sS9ugjB55HEJWRiFXYFw==');
+  const decode = await base64ToBytes('oik6PdDdMnOXemTbwvMn9de/h9lFnfBaCWbGMMZqqoSaQaqUOqjVGm5NqsmjcBI1x+sS9ugjB55HEJWRiFXYFw==');
   const signData = await msHmacSha256(decode, bytesToSign);
   const signBase64 = await msBytesToBase64(signData);
   return `MSTranslatorAndroidApp::${signBase64}::${formattedDate}::${uuidStr}`;
@@ -229,22 +266,13 @@ async function msGetVoice(text, voiceName = 'zh-CN-XiaoxiaoMultilingualNeural', 
   return new Response(errorText || response.statusText, { status: response.status });
 }
 
-// =============================================================================
-// Microsoft TTS - Route Handlers
-// =============================================================================
-
 /** /ms/tts — core TTS endpoint */
 async function handleMsTts(request, auth) {
   const requestUrl = new URL(request.url);
 
-  // Auth: 必须用 auth 令牌(派生哈希)
   const authToken = requestUrl.searchParams.get('auth');
   if (!authToken || authToken !== auth.ttsAuthToken) {
-    return new Response(JSON.stringify({
-      error: 'Unauthorized',
-      message: '无效的 API 令牌。',
-      status: 401
-    }), { status: 401, headers: MS_JSON_HEADERS });
+    return jsonError(401, 'Unauthorized', '无效的 API 令牌。');
   }
 
   const text = requestUrl.searchParams.get('t') || '';
@@ -266,11 +294,7 @@ async function handleMsReaderConfig(request, auth) {
 
   // Validate: 必须用 auth 令牌(派生哈希)
   if (!authToken || authToken !== auth.ttsAuthToken) {
-    return new Response(JSON.stringify({
-      error: 'Unauthorized',
-      message: '无效的 API 令牌。',
-      status: 401
-    }), { status: 401, headers: MS_JSON_HEADERS });
+    return jsonError(401, 'Unauthorized', '无效的 API 令牌。');
   }
 
   const voice = requestUrl.searchParams.get('v') || '';
@@ -294,12 +318,32 @@ async function handleMsReaderConfig(request, auth) {
     name: displayName,
     url: url,
     contentType: 'audio/mpeg'
-  }), { status: 200, headers: MS_JSON_HEADERS });
+  }), { status: 200, headers: JSON_HEADERS });
 }
 
 // =============================================================================
-// MiMo - Helper Functions
+// 共用代码 (Shared)
 // =============================================================================
+const AUTH_COOKIE_NAME = 'mimo_auth';
+const AUTH_SALT = 'MIMO_SALT_2026';
+const TTS_TOKEN_SALT = 'MIMO_TTS_TOKEN_2026';
+
+const HTML_HEADERS = { 'Content-Type': 'text/html; charset=utf-8' };
+const JSON_HEADERS = {
+  'Content-Type': 'application/json; charset=utf-8',
+  'Access-Control-Allow-Origin': '*',
+  'Cache-Control': 'no-store'
+};
+
+function base64ToBytes(base64) {
+  const binaryString = atob(base64);
+  const bytes = new Uint8Array(binaryString.length);
+  for (let i = 0; i < binaryString.length; i++) {
+    bytes[i] = binaryString.charCodeAt(i);
+  }
+  return bytes;
+}
+
 async function hashText(value) {
   const msgBuffer = new TextEncoder().encode(value);
   const hashBuffer = await crypto.subtle.digest('SHA-256', msgBuffer);
@@ -310,7 +354,6 @@ async function hashText(value) {
 function getRequestContext(request, env) {
   const requestUrl = new URL(request.url);
   return {
-    env,
     requestUrl,
     baseUrl: `${requestUrl.protocol}//${requestUrl.host}`,
     path: requestUrl.pathname,
@@ -330,7 +373,7 @@ async function getAuthContext(request, context) {
     expectedAuthHash,
     ttsAuthToken,
     hasAdminSession,
-    hasTtsAccess: hasAdminSession || (requestAuthToken && requestAuthToken === ttsAuthToken)
+    hasTtsAccess: hasAdminSession || requestAuthToken === ttsAuthToken
   };
 }
 
@@ -341,50 +384,16 @@ function redirect(message, location, headers = {}) {
   });
 }
 
-function decodeBase64Audio(base64Audio) {
-  const binaryString = atob(base64Audio);
-  const bytes = new Uint8Array(binaryString.length);
-  for (let index = 0; index < binaryString.length; index++) bytes[index] = binaryString.charCodeAt(index);
-  return bytes;
-}
-
-// =============================================================================
-// MiMo - Route Handlers
-// =============================================================================
-async function handleTts(context, auth) {
-  if (!auth.hasTtsAccess) return new Response('Unauthorized', { status: 401 });
-
-  const params = {
-    text: context.requestUrl.searchParams.get('t') || '',
-    voice: context.requestUrl.searchParams.get('v') || ''
-  };
-  if (!params.text) return new Response('Text is empty', { status: 400 });
-  if (params.text.length > MAX_TTS_TEXT_LENGTH) return new Response(`Text is too long. Max length is ${MAX_TTS_TEXT_LENGTH} characters.`, { status: 413 });
-  if (!context.serverApiKey) return new Response('Server MIMO_API_KEY not set', { status: 500 });
-
-  return callMiMoAPI(
-    '[停顿0.5秒]' + params.text.trim() + '[停顿0.5秒]',
-    context.serverApiKey,
-    params.voice
-  );
-}
-
-function handleReaderConfig(context, auth) {
-  if (!auth.hasTtsAccess) return new Response('Unauthorized', { status: 401 });
-
-  const config = {
-    id: Date.now(),
-    name: context.requestUrl.searchParams.get('n'),
-    url: `${context.baseUrl}/tts?t={{java.encodeURI(speakText)}}&auth=${encodeURIComponent(auth.ttsAuthToken)}&v=${encodeURIComponent(context.requestUrl.searchParams.get('v'))}`,
-    contentType: 'audio/wav'
-  };
-
-  return new Response(JSON.stringify(config), { headers: JSON_HEADERS });
+function jsonError(status, error, message) {
+  return new Response(JSON.stringify({ error, message, status }), {
+    status,
+    headers: JSON_HEADERS
+  });
 }
 
 function handleLogout() {
   return redirect('已登出，跳转中...', '/login', {
-    'Set-Cookie': `${AUTH_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly`
+    'Set-Cookie': `${AUTH_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict`
   });
 }
 
@@ -399,44 +408,88 @@ async function handleLogin(request, context, auth) {
         'Set-Cookie': `${AUTH_COOKIE_NAME}=${auth.expectedAuthHash}; Path=/; Max-Age=86400; HttpOnly; Secure; SameSite=Strict`
       });
     }
-    return new Response(getLoginHTML(true), { headers: HTML_HEADERS });
+    return new Response(getLoginHTML(true), { status: 401, headers: HTML_HEADERS });
   }
 
   return new Response(getLoginHTML(false), { headers: HTML_HEADERS });
 }
 
-async function callMiMoAPI(text, apiKey, voice) {
-  const body = {
-    model: MIMO_TTS_MODEL,
-    audio: { format: 'wav', voice },
-    messages: [
-      { role: 'user', content: DEFAULT_STYLE_PROMPT },
-      { role: 'assistant', content: text }
-    ]
-  };
+// ---- Main Request Handler ----
+async function handleRequest(request, env) {
+  // ---- All routes need auth context ----
+  const context = getRequestContext(request, env);
+  if (!context.adminPassword) return jsonError(500, 'Server Error', 'System Error: Missing ADMIN environment variable.');
+  const auth = await getAuthContext(request, context);
 
-  try {
-    const response = await fetch(MIMO_API_URL, {
-      method: 'POST',
-      headers: { 'api-key': apiKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
-    });
+  // ---- Microsoft TTS Routes ----
+  if (context.path === '/ms/tts') return handleMsTts(request, auth);
+  if (context.path === '/ms/reader.json') return handleMsReaderConfig(request, auth);
 
-    if (!response.ok) {
-      const errText = await response.text();
-      console.error(`MiMo API Error: ${response.status} - ${errText}`);
-      return new Response('MiMo API request failed', { status: response.status });
-    }
-
-    const data = await response.json();
-    const base64Audio = data.choices?.[0]?.message?.audio?.data;
-    if (!base64Audio) return new Response('No audio data returned', { status: 500 });
-
-    return new Response(decodeBase64Audio(base64Audio), { headers: AUDIO_HEADERS });
-  } catch (error) {
-    return new Response(error.message, { status: 500 });
+  // ---- MiMo TTS Routes ----
+  if (context.path === '/tts') return handleTts(context, auth);
+  if (context.path === '/reader.json') return handleReaderConfig(context, auth);
+  if (context.path === '/logout') return handleLogout();
+  if (context.path === '/login') return handleLogin(request, context, auth);
+  if (context.path === '/') {
+    if (!auth.hasAdminSession) return redirect('未授权，跳转中...', '/login');
+    return new Response(getHTML(auth.ttsAuthToken, context.baseUrl), { headers: HTML_HEADERS });
   }
+
+  return new Response('Not Found', { status: 404 });
 }
+
+export default {
+  async fetch(request, env) {
+    return handleRequest(request, env);
+  }
+};
+
+// =============================================================================
+// 网页代码 (Web UI)
+// =============================================================================
+const MS_VOICES_FEMALE = [
+  { id: 'zh-CN-XiaochenNeural', name: '晓辰 (女)' },
+  { id: 'zh-CN-XiaohanNeural', name: '晓涵 (女)' },
+  { id: 'zh-CN-XiaomengNeural', name: '晓梦 (女)' },
+  { id: 'zh-CN-XiaomoNeural', name: '晓墨 (女)' },
+  { id: 'zh-CN-XiaoqiuNeural', name: '晓秋 (女)' },
+  { id: 'zh-CN-XiaorouNeural', name: '晓柔 (女)' },
+  { id: 'zh-CN-XiaoruiNeural', name: '晓睿 (女)' },
+  { id: 'zh-CN-XiaoshuangNeural', name: '晓双 (女)' },
+  { id: 'zh-CN-XiaoxiaoNeural', name: '晓晓 (女)' },
+  { id: 'zh-CN-XiaoyanNeural', name: '晓颜 (女)' },
+  { id: 'zh-CN-XiaoyiNeural', name: '晓伊 (女)' },
+  { id: 'zh-CN-XiaoyouNeural', name: '晓悠 (女)' },
+  { id: 'zh-CN-XiaozhenNeural', name: '晓甄 (女)' },
+];
+const MS_VOICES_MALE = [
+  { id: 'zh-CN-YunfengNeural', name: '云枫 (男)' },
+  { id: 'zh-CN-YunhaoNeural', name: '云皓 (男)' },
+  { id: 'zh-CN-YunjianNeural', name: '云健 (男)' },
+  { id: 'zh-CN-YunjieNeural', name: '云杰 (男)' },
+  { id: 'zh-CN-YunxiaNeural', name: '云夏 (男)' },
+  { id: 'zh-CN-YunxiNeural', name: '云希 (男)' },
+  { id: 'zh-CN-YunyangNeural', name: '云扬 (男)' },
+  { id: 'zh-CN-YunyeNeural', name: '云野 (男)' },
+  { id: 'zh-CN-YunzeNeural', name: '云泽 (男)' },
+];
+const MS_VOICES = [...MS_VOICES_FEMALE, ...MS_VOICES_MALE];
+
+const MS_STYLES = [
+  'general', 'chat', 'cheerful', 'affectionate', 'angry', 'sad',
+  'calm', 'excited', 'friendly', 'gentle', 'hopeful', 'serious',
+  'whispering', 'newscast', 'narration-professional', 'narration-relaxed',
+  'poetry-reading', 'assistant', 'empathetic'
+];
+const MS_STYLE_NAMES = {
+  'general': '标准', 'chat': '随意', 'cheerful': '愉快',
+  'affectionate': '亲切', 'angry': '愤怒', 'sad': '悲伤',
+  'calm': '平静', 'excited': '兴奋', 'friendly': '友好',
+  'gentle': '温柔', 'hopeful': '希望', 'serious': '严肃',
+  'whispering': '低语', 'newscast': '新闻播报',
+  'narration-professional': '专业叙述', 'narration-relaxed': '轻松叙述',
+  'poetry-reading': '诗朗诵', 'assistant': '助理', 'empathetic': '共情'
+};
 
 function getLoginHTML(showError) {
   return `
@@ -477,51 +530,9 @@ function getHTML(ttsAuthToken, baseUrl) {
   const voicesHTML = MIMO_VOICES.map(voice => `<option value="${voice.id}">${voice.name}</option>`).join('');
   const ttsAuthTokenLiteral = JSON.stringify(ttsAuthToken).replace(/</g, '\\u003c');
 
-  const MS_VOICES_FEMALE = [
-    { id: 'zh-CN-XiaochenNeural', name: '晓辰 (女)' },
-    { id: 'zh-CN-XiaohanNeural', name: '晓涵 (女)' },
-    { id: 'zh-CN-XiaomengNeural', name: '晓梦 (女)' },
-    { id: 'zh-CN-XiaomoNeural', name: '晓墨 (女)' },
-    { id: 'zh-CN-XiaoqiuNeural', name: '晓秋 (女)' },
-    { id: 'zh-CN-XiaorouNeural', name: '晓柔 (女)' },
-    { id: 'zh-CN-XiaoruiNeural', name: '晓睿 (女)' },
-    { id: 'zh-CN-XiaoshuangNeural', name: '晓双 (女)' },
-    { id: 'zh-CN-XiaoxiaoNeural', name: '晓晓 (女)' },
-    { id: 'zh-CN-XiaoyanNeural', name: '晓颜 (女)' },
-    { id: 'zh-CN-XiaoyiNeural', name: '晓伊 (女)' },
-    { id: 'zh-CN-XiaoyouNeural', name: '晓悠 (女)' },
-    { id: 'zh-CN-XiaozhenNeural', name: '晓甄 (女)' },
-  ];
-  const MS_VOICES_MALE = [
-    { id: 'zh-CN-YunfengNeural', name: '云枫 (男)' },
-    { id: 'zh-CN-YunhaoNeural', name: '云皓 (男)' },
-    { id: 'zh-CN-YunjianNeural', name: '云健 (男)' },
-    { id: 'zh-CN-YunjieNeural', name: '云杰 (男)' },
-    { id: 'zh-CN-YunxiaNeural', name: '云夏 (男)' },
-    { id: 'zh-CN-YunxiNeural', name: '云希 (男)' },
-    { id: 'zh-CN-YunyangNeural', name: '云扬 (男)' },
-    { id: 'zh-CN-YunyeNeural', name: '云野 (男)' },
-    { id: 'zh-CN-YunzeNeural', name: '云泽 (男)' },
-  ];
-  const msVoicesHTML = [...MS_VOICES_FEMALE, ...MS_VOICES_MALE]
+  const msVoicesHTML = MS_VOICES
     .map(v => `<option value="${v.id}">${v.name}</option>`).join('');
-
-  const msStyles = [
-    'general', 'chat', 'cheerful', 'affectionate', 'angry', 'sad',
-    'calm', 'excited', 'friendly', 'gentle', 'hopeful', 'serious',
-    'whispering', 'newscast', 'narration-professional', 'narration-relaxed',
-    'poetry-reading', 'assistant', 'empathetic'
-  ];
-  const msStyleNames = {
-    'general': '标准', 'chat': '随意', 'cheerful': '愉快',
-    'affectionate': '亲切', 'angry': '愤怒', 'sad': '悲伤',
-    'calm': '平静', 'excited': '兴奋', 'friendly': '友好',
-    'gentle': '温柔', 'hopeful': '希望', 'serious': '严肃',
-    'whispering': '低语', 'newscast': '新闻播报',
-    'narration-professional': '专业叙述', 'narration-relaxed': '轻松叙述',
-    'poetry-reading': '诗朗诵', 'assistant': '助理', 'empathetic': '共情'
-  };
-  const msStylesHTML = msStyles.map(s => `<option value="${s}">${msStyleNames[s] || s}</option>`).join('');
+  const msStylesHTML = MS_STYLES.map(s => `<option value="${s}">${MS_STYLE_NAMES[s] || s}</option>`).join('');
 
   return `
   <!DOCTYPE html>
@@ -681,38 +692,3 @@ function getHTML(ttsAuthToken, baseUrl) {
   </html>
   `;
 }
-
-// =============================================================================
-// Main Request Handler
-// =============================================================================
-async function handleRequest(request, env) {
-  const requestUrl = new URL(request.url);
-  const path = requestUrl.pathname;
-
-  // ---- All routes need auth context ----
-  const context = getRequestContext(request, env);
-  if (!context.adminPassword) return new Response('System Error: Missing ADMIN environment variable.', { status: 500 });
-  const auth = await getAuthContext(request, context);
-
-  // ---- Microsoft TTS Routes ----
-  if (path === '/ms/tts') return handleMsTts(request, auth);
-  if (path === '/ms/reader.json') return handleMsReaderConfig(request, auth);
-
-  // ---- MiMo TTS Routes ----
-  if (context.path === '/tts') return handleTts(context, auth);
-  if (context.path === '/reader.json') return handleReaderConfig(context, auth);
-  if (context.path === '/logout') return handleLogout();
-  if (context.path === '/login') return handleLogin(request, context, auth);
-  if (context.path === '/') {
-    if (!auth.hasAdminSession) return redirect('未授权，跳转中...', '/login');
-    return new Response(getHTML(auth.ttsAuthToken, context.baseUrl), { headers: HTML_HEADERS });
-  }
-
-  return new Response('Not Found', { status: 404 });
-}
-
-export default {
-  async fetch(request, env) {
-    return handleRequest(request, env);
-  }
-};
