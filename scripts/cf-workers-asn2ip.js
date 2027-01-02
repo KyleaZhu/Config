@@ -23,13 +23,8 @@ async function getAsnCidrs(url) {
   }
 
   const asn = "AS" + match[1];
-  const apiUrl = "https://asn.ipinfo.app/api/text/list/" + encodeURIComponent(asn);
-  const upstream = await fetch(apiUrl, {
-    headers: {
-      "accept": "text/plain",
-      "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36",
-    },
-  });
+  const apiUrl = "https://asn.ipinfo.app/api/text/list/" + asn;
+  const upstream = await fetch(apiUrl);
 
   const text = await upstream.text();
 
@@ -72,8 +67,6 @@ const HTML = `<!doctype html>
             muted: "#667085",
             line: "#d9dee7",
             accent: { DEFAULT: "#1877f2", hover: "#0f63d6" },
-            danger: "#b42318",
-            ok: "#067647",
           },
           fontFamily: {
             sans: ['ui-sans-serif', 'system-ui', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'sans-serif'],
@@ -88,16 +81,14 @@ const HTML = `<!doctype html>
   </script>
   <style type="text/tailwindcss">
     @layer base {
-      html { color-scheme: light; }
+      html { color-scheme: light; -webkit-text-size-adjust: 100%; }
       body { @apply bg-bg text-ink font-sans; }
-      textarea { @apply font-mono; }
-      *:focus-visible { @apply outline-none; }
     }
   </style>
 </head>
 <body class="min-h-screen p-5">
   <main class="mx-auto grid min-h-[calc(100vh-2.5rem)] w-full max-w-[1360px] gap-4
-               grid-cols-1 grid-rows-none
+               grid-cols-1
                md:grid-cols-[minmax(280px,420px)_minmax(320px,1fr)]
                md:grid-rows-[minmax(320px,1fr)_minmax(320px,1fr)]">
 
@@ -108,22 +99,21 @@ const HTML = `<!doctype html>
 
       <label for="asnInput" class="mb-2 block text-sm font-semibold">ASN</label>
       <input id="asnInput" type="text" spellcheck="false" autocomplete="off" placeholder="AS906"
-             class="w-full rounded-md border border-line bg-white px-3 py-3 font-mono text-sm text-ink outline-none
-                    focus:border-accent focus:ring-2 focus:ring-accent/14">
+             class="w-full rounded-md border border-line bg-white px-3 py-3 font-mono text-base text-ink outline-none
+                    focus:border-accent focus:ring-2 focus:ring-accent/14 md:text-sm">
 
-      <div class="mt-3.5 flex flex-wrap items-center justify-between gap-2.5">
-        <span></span>
+      <div class="mt-3.5 flex flex-wrap items-center justify-end gap-2.5">
         <div class="flex flex-wrap gap-2">
           <button id="fetchAsnButton" type="button"
                   class="rounded-md bg-accent px-3.5 py-2.5 font-bold whitespace-nowrap text-white transition-colors
-                         hover:bg-accent-hover disabled:cursor-wait disabled:opacity-72">获取 CIDR</button>
+                         hover:bg-accent-hover disabled:cursor-wait disabled:opacity-70">获取 CIDR</button>
           <button id="clearAsnButton" type="button"
                   class="rounded-md bg-[#eef2f7] px-3.5 py-2.5 font-bold whitespace-nowrap text-ink transition-colors
                          hover:bg-[#e3e8ef]">清空</button>
         </div>
       </div>
 
-      <div id="asnMessage" class="status mt-3 min-h-[22px] text-sm text-muted" role="status" aria-live="polite"></div>
+      <div id="asnMessage" class="status mt-3 min-h-[22px] text-sm text-muted" role="status"></div>
     </section>
 
     <!-- 右上：CIDR 结果 -->
@@ -135,12 +125,12 @@ const HTML = `<!doctype html>
         </div>
         <button id="copyAsnCidrButton" type="button"
                 class="rounded-md bg-accent px-3.5 py-2.5 font-bold whitespace-nowrap text-white transition-colors
-                       hover:bg-accent-hover disabled:cursor-wait disabled:opacity-72">复制全部</button>
+                       hover:bg-accent-hover disabled:cursor-wait disabled:opacity-70">复制全部</button>
       </div>
       <textarea id="asnCidrResultText" spellcheck="false" readonly
                 placeholder="获取到的 CIDR 会显示在这里，每行一个。"
-                class="min-h-[220px] flex-1 resize-none rounded-md border border-line bg-white px-3 py-3 font-mono text-sm
-                       text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent/14 md:min-h-[300px]"></textarea>
+                class="min-h-[220px] flex-1 resize-none rounded-md border border-line bg-white px-3 py-3 font-mono text-base
+                       text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent/14 md:min-h-[300px] md:text-sm"></textarea>
     </section>
 
     <!-- 左下：CIDR 转 IP -->
@@ -150,8 +140,8 @@ const HTML = `<!doctype html>
 
       <label for="cidrInput" class="mb-2 block text-sm font-semibold">CIDR</label>
       <textarea id="cidrInput" spellcheck="false" placeholder="45.59.184.0/22"
-                class="min-h-[150px] flex-1 resize-y rounded-md border border-line bg-white px-3 py-3 font-mono text-sm
-                       text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent/14"></textarea>
+                class="min-h-[150px] flex-1 resize-y rounded-md border border-line bg-white px-3 py-3 font-mono text-base
+                       text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent/14 md:text-sm"></textarea>
 
       <div class="mt-3.5 flex flex-wrap items-center justify-between gap-2.5">
         <label class="inline-flex select-none items-center gap-2 text-sm text-muted">
@@ -161,14 +151,14 @@ const HTML = `<!doctype html>
         <div class="flex flex-wrap gap-2">
           <button id="convertButton" type="button"
                   class="rounded-md bg-accent px-3.5 py-2.5 font-bold whitespace-nowrap text-white transition-colors
-                         hover:bg-accent-hover disabled:cursor-wait disabled:opacity-72">转换</button>
+                         hover:bg-accent-hover disabled:cursor-wait disabled:opacity-70">转换</button>
           <button id="clearCidrButton" type="button"
                   class="rounded-md bg-[#eef2f7] px-3.5 py-2.5 font-bold whitespace-nowrap text-ink transition-colors
                          hover:bg-[#e3e8ef]">清空</button>
         </div>
       </div>
 
-      <div id="cidrMessage" class="status mt-3 min-h-[22px] text-sm text-muted" role="status" aria-live="polite"></div>
+      <div id="cidrMessage" class="status mt-3 min-h-[22px] text-sm text-muted" role="status"></div>
     </section>
 
     <!-- 右下：IP 结果 -->
@@ -180,12 +170,12 @@ const HTML = `<!doctype html>
         </div>
         <button id="copyIpButton" type="button"
                 class="rounded-md bg-accent px-3.5 py-2.5 font-bold whitespace-nowrap text-white transition-colors
-                       hover:bg-accent-hover disabled:cursor-wait disabled:opacity-72">复制全部</button>
+                       hover:bg-accent-hover disabled:cursor-wait disabled:opacity-70">复制全部</button>
       </div>
       <textarea id="ipResultText" spellcheck="false" readonly
                 placeholder="转换后的 IP 会显示在这里，每行一个。"
-                class="min-h-[220px] flex-1 resize-none rounded-md border border-line bg-white px-3 py-3 font-mono text-sm
-                       text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent/14 md:min-h-[300px]"></textarea>
+                class="min-h-[220px] flex-1 resize-none rounded-md border border-line bg-white px-3 py-3 font-mono text-base
+                       text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent/14 md:min-h-[300px] md:text-sm"></textarea>
     </section>
   </main>
 
@@ -215,7 +205,7 @@ const HTML = `<!doctype html>
 
     fetchAsnButton.addEventListener("click", fetchAsnCidrs);
     clearAsnButton.addEventListener("click", clearAsn);
-    copyAsnCidrButton.addEventListener("click", () => copyText(asnCidrResultText, copyAsnCidrButton, asnMessage, "已复制全部 CIDR。"));
+    copyAsnCidrButton.addEventListener("click", () => copyText(asnCidrResultText.value, copyAsnCidrButton, asnMessage, "已复制全部 CIDR。"));
     asnInput.addEventListener("keydown", (event) => {
       if (event.key === "Enter") {
         fetchAsnCidrs();
@@ -224,7 +214,7 @@ const HTML = `<!doctype html>
 
     convertButton.addEventListener("click", convertCidrToIp);
     clearCidrButton.addEventListener("click", clearCidr);
-    copyIpButton.addEventListener("click", () => copyText(ipResultText, copyIpButton, cidrMessage, "已复制全部 IP。"));
+    copyIpButton.addEventListener("click", () => copyText(ipResultText.value, copyIpButton, cidrMessage, "已复制全部 IP。"));
 
     async function fetchAsnCidrs() {
       const asn = asnInput.value.trim();
@@ -240,7 +230,7 @@ const HTML = `<!doctype html>
       asnCountText.textContent = "正在获取";
 
       try {
-        const response = await fetch("/api/asn?asn=" + encodeURIComponent(asn));
+        const response = await fetch("/api/asn?asn=" + asn);
         const text = await response.text();
 
         if (!response.ok) {
@@ -254,7 +244,6 @@ const HTML = `<!doctype html>
 
         asnCidrResultText.value = cidrs.join("\\n");
         asnCountText.textContent = "共 " + cidrs.length + " 个 CIDR";
-        setStatus(asnMessage, "");
       } catch (error) {
         asnCidrResultText.value = "";
         asnCountText.textContent = "获取失败";
@@ -278,14 +267,13 @@ const HTML = `<!doctype html>
           throw new Error("请输入至少一个 CIDR。");
         }
 
-        const lines = [];
+        let lines = [];
         for (const cidr of cidrs) {
-          lines.push(...expandCidr(cidr, usableOnly.checked));
+          lines = lines.concat(expandCidr(cidr, usableOnly.checked));
         }
 
         ipResultText.value = lines.join("\\n");
         ipCountText.textContent = "共 " + lines.length + " 个 IP";
-        setStatus(cidrMessage, "");
       } catch (error) {
         ipResultText.value = "";
         ipCountText.textContent = "转换失败";
@@ -309,31 +297,23 @@ const HTML = `<!doctype html>
       cidrInput.focus();
     }
 
-    async function copyText(textarea, button, statusNode, successText) {
-      if (!textarea.value) {
+    async function copyText(text, button, statusNode, successText) {
+      if (!text) {
         setStatus(statusNode, "还没有可复制的结果。", "error");
         return;
       }
 
-      textarea.focus();
-      textarea.select();
-
-      try {
-        await navigator.clipboard.writeText(textarea.value);
-        button.textContent = "已复制";
-        setStatus(statusNode, successText, "ok");
-        setTimeout(() => {
-          button.textContent = "复制全部";
-        }, 1200);
-      } catch (error) {
-        document.execCommand("copy");
-        setStatus(statusNode, "已选中结果，可按 Ctrl+C 复制。", "ok");
-      }
+      await navigator.clipboard.writeText(text);
+      button.textContent = "已复制";
+      setStatus(statusNode, successText, "ok");
+      setTimeout(() => {
+        button.textContent = "复制全部";
+      }, 1200);
     }
 
     function setStatus(node, text, type) {
       node.textContent = text;
-      node.className = type ? "status " + type : "status";
+      node.className = "status mt-3 min-h-[22px] text-sm text-muted" + (type ? " " + type : "");
     }
 
     function expandCidr(cidr, onlyUsable) {
@@ -345,24 +325,14 @@ const HTML = `<!doctype html>
       const base = ipToNumber(match[1]);
       const prefix = Number(match[2]);
       const hostCount = 2 ** (32 - prefix);
-      const mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
+      if (hostCount > (1 << 18)) throw new Error("网段过大：" + cidr + "，最多支持 262144 个地址，请先拆分。");
+      const mask = (0xffffffff << (32 - prefix)) >>> 0;
       const start = (base & mask) >>> 0;
       const end = (start + hostCount - 1) >>> 0;
-
-      let first = start;
-      let last = end;
-
-      if (onlyUsable && prefix <= 30) {
-        first = start + 1;
-        last = end - 1;
-      }
-
-      if (last < first) {
-        return [];
-      }
+      const offset = onlyUsable && prefix <= 30 ? 1 : 0;
 
       const ips = [];
-      for (let current = first; current <= last; current += 1) {
+      for (let current = start + offset; current <= end - offset; current += 1) {
         ips.push(numberToIp(current));
       }
 
@@ -372,7 +342,7 @@ const HTML = `<!doctype html>
     function ipToNumber(ip) {
       const parts = ip.split(".").map(Number);
       for (const part of parts) {
-        if (!Number.isInteger(part) || part < 0 || part > 255) {
+        if (part > 255) {
           throw new Error("IP 地址错误：" + ip);
         }
       }
